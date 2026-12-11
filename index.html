@@ -1375,6 +1375,7 @@ html.ei-lock, html.ei-lock body { overflow: hidden; }
 .op .anb button[aria-pressed="true"]{ background:#c9a457; color:#18241f; }
 @media (prefers-reduced-motion: reduce){.op .tkw *, .op .tkw .tkt{ animation:none !important }}
 .op .cd, .op .fi{ background:#f1f2ed; }
+.op .tk-credit{ margin:0 0 4px; font:400 .78rem/1.3 var(--body); color:var(--muted); opacity:.85; text-align:center; }
 .op .tk-act{ position:relative; z-index:1; display:flex; flex-direction:column; align-items:center; gap:10px; margin-top:26px; }
 .op .tk-birb2{ position:absolute; left:auto; right:-14px; top:auto; bottom:-48px; width:clamp(92px,26%,118px); height:auto; z-index:3; pointer-events:none; }
 .op .tkw .tkt{ position:relative; z-index:1; }
@@ -1550,6 +1551,7 @@ html.ei-lock, html.ei-lock body { overflow: hidden; }
   </div>
 </div></div>
   <div class="tk-act">
+    <p class="tk-credit r d3">Birb animations by Kennysgifs.</p>
     <a class="more r d3" href="#day">Read more about the day</a>
     </div>
 </section>
@@ -2241,7 +2243,7 @@ const io=new IntersectionObserver(es=>{if(es[0].isIntersecting){io.disconnect();
     <div>
       <p class="big">Cher <em>&amp;</em> Gatha</p>
       <p style="margin-top:16px">23 August 2027, Pandawa Cliff Estate, Bali. Questions? Call Cher or Gatha.</p>
-      <p style="margin-top:10px;font-size:.78rem;opacity:.7">Birb animations by Kennysgifs.</p>
+      <p style="margin-top:10px;font-size:.78rem;opacity:.7">Kudos to Cher’s beloved and talented brother for creating this amazing website 🤍</p>
     </div>
     <a class="btn btn-primary" href="#rsvp">RSVP</a>
   </div>
@@ -2384,8 +2386,8 @@ const io=new IntersectionObserver(es=>{if(es[0].isIntersecting){io.disconnect();
   $('edit-rsvp').addEventListener('click', () => { $('thanks').hidden = true; form.hidden = false; $('f-name').focus(); });
 
   /* Storage: Supabase. Paste your Project URL and publishable key here. Never the secret key. */
-  const SUPABASE_URL = 'https://ujtkgnpiostrnibxqlzg.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_UgKGnaCTRjvv0KUD3ossGw_DyhxQTdR';
+  const SUPABASE_URL = 'https://fmkpvekjwgsywerqfylu.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_qjVb7RgUGrIPkRPatxduqw_Yo7woAqk';
   const configured = /^https:\/\//.test(SUPABASE_URL) && !/PASTE/.test(SUPABASE_KEY);
   const rpc = async (fn, body) => {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
