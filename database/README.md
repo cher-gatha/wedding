@@ -1,7 +1,7 @@
 # RSVP database (Supabase)
 
 The wedding site's RSVP form saves to the Supabase project **ver2**
-(`https://fmkpvekjwgsywerqfylu.supabase.co`). Run these in Supabase:
+(`https://ujtkgnpiostrnibxqlzg.supabase.co`). Run these in Supabase:
 SQL Editor -> New query -> paste -> Run.
 
 | File | When to run it |
