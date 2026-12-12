@@ -1,7 +1,5 @@
 name: Supabase keep-alive
 
-# Free Supabase projects pause after a week with no activity.
-# This pings the database every 3 days so the RSVP form stays online.
 on:
   schedule:
     - cron: "17 3 */3 * *"
