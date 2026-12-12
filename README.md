@@ -1,3 +1,3 @@
-Data viewer https://luckay05.github.io/cher-gatha/admin.html
+Data viewer https://cher-gatha.github.io/wedding/admin
 
-Invitation link https://luckay05.github.io/cher-gatha/
+Invitation link https://cher-gatha.github.io/wedding/
