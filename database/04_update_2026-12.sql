@@ -1,43 +1,32 @@
--- Run ONCE on the existing project (already done if the RSVP form saves phone numbers).
--- Part 1: replies table and form functions.  Part 2: data viewer lists.
-
 -- =====================================================================
--- Cher & Gatha RSVP database: update for the December 2026 form
--- Paste this whole file into Supabase -> SQL Editor -> Run (once).
---   * new menu: Meat / Fish / Vegetarian
---   * hotel question removed
---   * Hong Kong question is optional
---   * phone number is saved
--- Existing rows are left as they are (NOT VALID skips checking old rows).
+-- Cher & Gatha RSVP: guest rows, "Modified on", edit deadline, new viewer
+-- Run ONCE on the existing project, AFTER 01 to 04 (SQL Editor -> New query -> Run).
+--   * one row per guest in the data viewer (plus-ones repeat the main guest's answers,
+--     except name and main course)
+--   * modified_at: set automatically whenever a reply is changed (form or Table Editor)
+--   * replies can only be changed until 31 Mar 2027 23:59 HKT
+--   * adds birbnbirb@gmail.com as a viewer (also create that user under
+--     Authentication -> Users, with Auto Confirm User ticked)
 -- =====================================================================
 
--- 1. New menu
-alter table public.rsvps drop constraint if exists main1_valid;
-alter table public.rsvps drop constraint if exists main2_valid;
-alter table public.rsvps add constraint main1_valid
-  check (main1 is null or main1 in ('Meat','Fish','Vegetarian')) not valid;
-alter table public.rsvps add constraint main2_valid
-  check (main2 is null or main2 in ('Meat','Fish','Vegetarian')) not valid;
+-- 1. Modified on -------------------------------------------------------
+alter table public.rsvps add column if not exists modified_at timestamptz;
+update public.rsvps set modified_at = updated_at where edit_count > 0 and modified_at is null;
 
--- 2. The form rules again, without the hotel question
-alter table public.rsvps drop constraint if exists attending_rules;
-alter table public.rsvps add constraint attending_rules check (
-  case when attending then
-       party in (1,2) and main1 is not null and shuttle is not null
-   and (party = 1 or (guest2 is not null and length(btrim(guest2)) > 0 and main2 is not null))
-   and (party = 2 or (guest2 is null and main2 is null))
-  else party = 0 and guest2 is null and main1 is null and main2 is null
-   and shuttle is null and song is null and status is null and diet is null
-  end) not valid;
+create or replace function public._touch_modified()
+returns trigger language plpgsql as $$
+begin
+  new.modified_at := now();
+  new.updated_at  := now();
+  return new;
+end $$;
+revoke all on function public._touch_modified() from public, anon, authenticated;
 
--- 3. Hong Kong is optional
-alter table public.rsvps alter column hk drop not null;
+drop trigger if exists rsvps_touch on public.rsvps;
+create trigger rsvps_touch before update on public.rsvps
+  for each row execute function public._touch_modified();
 
--- 4. Phone number
-alter table public.rsvps add column if not exists phone text
-  check (phone is null or length(phone) <= 40);
-
--- 5. Save the phone number
+-- 2. Edit deadline: 31 Mar 2027 23:59 HKT (changing an existing reply is refused after it)
 create or replace function public.submit_rsvp(p jsonb, p_token uuid)
 returns jsonb
 language plpgsql
@@ -53,6 +42,10 @@ begin
   if p_token is null then raise exception 'missing token' using errcode = '22023'; end if;
   if public._clean(p->>'website') is not null then raise exception 'rejected' using errcode = '22023'; end if;
   if v_att is null then raise exception 'attending must be yes or no' using errcode = '22023'; end if;
+  if exists (select 1 from public.rsvps where edit_token = p_token)
+     and now() >= timestamptz '2027-04-01 00:00:00+08' then
+    raise exception 'replies can no longer be changed (closed 31 March 2027)' using errcode = '22023';
+  end if;
   if not exists (select 1 from public.rsvps where edit_token = p_token)
      and (select count(*) from public.rsvps where created_at > now() - interval '1 hour') >= 200 then
     raise exception 'too many replies, try later' using errcode = '53400';
@@ -87,72 +80,67 @@ begin
     main1 = excluded.main1, main2 = excluded.main2, diet = excluded.diet,
     hotel = excluded.hotel, shuttle = excluded.shuttle, song = excluded.song,
     status = excluded.status, hk = excluded.hk, message = excluded.message,
-    updated_at = now(), edit_count = t.edit_count + 1
+    edit_count = t.edit_count + 1
   returning * into r;
 
   return jsonb_build_object('ok', true, 'updated', r.edit_count > 0);
 end $$;
 
--- 6. Read back your own reply, now with the phone number
-create or replace function public.get_rsvp(p_token uuid)
-returns jsonb
-language sql
-stable
-security definer
-set search_path = public, pg_temp
-as $$
-  select jsonb_build_object(
-    'name', name, 'email', coalesce(email,''), 'phone', coalesce(phone,''),
-    'attending', case when attending then 'yes' else 'no' end,
-    'party', party, 'guest2', coalesce(guest2,''),
-    'main1', coalesce(main1,''), 'main2', coalesce(main2,''), 'diet', coalesce(diet,''),
-    'hotel', '',
-    'shuttle', case shuttle when true then 'yes' when false then 'no' else '' end,
-    'song', coalesce(song,''), 'status', coalesce(status,''),
-    'hk', case hk when true then 'yes' when false then 'no' else '' end,
-    'message', coalesce(message,''))
-  from public.rsvps where edit_token = p_token
-$$;
-
 revoke all on function public.submit_rsvp(jsonb, uuid) from public;
-revoke all on function public.get_rsvp(uuid)           from public;
 grant execute on function public.submit_rsvp(jsonb, uuid) to anon, authenticated;
-grant execute on function public.get_rsvp(uuid)           to anon, authenticated;
 
-
--- =====================================================================
--- Cher & Gatha RSVP data viewer: update for the December 2026 form
--- Run AFTER rsvp-update.sql. Paste the whole file -> Run (once).
---   * main course counts use Meat / Fish / Vegetarian
---   * phone number shows in the guest list and the Hong Kong list
---   * a skipped Hong Kong answer shows as blank, not "no"
--- =====================================================================
-
--- Main course counts for the caterer
-create or replace view analytics.mains as
-  select m.main, count(g.main) as plates
-  from (values ('Meat',1),('Fish',2),('Vegetarian',3)) as m(main, ord)
-  left join analytics.guests g on g.main = m.main
-  group by m.main, m.ord
-  order by m.ord;
-
--- Hong Kong registry list, now with phone numbers
-drop view if exists analytics.hong_kong;
-create view analytics.hong_kong as
-  select name, phone, email, attending as also_coming_to_bali
-  from public.rsvps where hk order by name;
-
--- Full export, one row per reply, now with phone numbers
-drop view if exists analytics.all_replies;
-create view analytics.all_replies as
-  select id, name, phone, email,
-         case when attending then 'yes' else 'no' end as bali,
-         party, guest2, main1, main2, diet,
-         case hotel when true then 'yes' when false then 'no' end as hotel,
-         case shuttle when true then 'yes' when false then 'no' end as shuttle,
-         song, status,
-         case hk when true then 'yes' when false then 'no' end as hong_kong,
-         message, created_at, updated_at, edit_count
-  from public.rsvps order by name;
+-- 3. One row per guest -------------------------------------------------
+-- A plus-one repeats everything the main guest answered, except name and main course.
+create or replace view analytics.guest_rows as
+  select r.id as rsvp_id, 1 as seat, r.name as name, r.name as party_of, r.party,
+         case when r.attending then 'yes' else 'no' end as bali,
+         r.main1 as main, r.diet,
+         case r.shuttle when true then 'yes' when false then 'no' end as shuttle,
+         case r.hk when true then 'yes' when false then 'no' end as hong_kong,
+         r.phone, r.email, r.song, r.status, r.message, r.created_at, r.modified_at
+  from public.rsvps r
+  union all
+  select r.id, 2, r.guest2, r.name, r.party,
+         'yes',
+         r.main2, r.diet,
+         case r.shuttle when true then 'yes' when false then 'no' end,
+         case r.hk when true then 'yes' when false then 'no' end,
+         r.phone, r.email, r.song, r.status, r.message, r.created_at, r.modified_at
+  from public.rsvps r where r.attending and r.party = 2
+  order by party_of, rsvp_id, seat;
 
 revoke all on all tables in schema analytics from public, anon, authenticated;
+
+-- 4. Dashboard function: add the guest rows ----------------------------
+create or replace function public.rsvp_dashboard()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, analytics, pg_temp
+as $$
+begin
+  if not public.is_dashboard_viewer() then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  return jsonb_build_object(
+    'summary',   (select to_jsonb(s) from analytics.summary s),
+    'mains',     coalesce((select jsonb_agg(to_jsonb(m)) from analytics.mains m), '[]'),
+    'dietary',   coalesce((select jsonb_agg(to_jsonb(d)) from analytics.dietary d), '[]'),
+    'shuttle',   coalesce((select jsonb_agg(to_jsonb(x)) from analytics.shuttle x), '[]'),
+    'hong_kong', coalesce((select jsonb_agg(to_jsonb(h)) from analytics.hong_kong h), '[]'),
+    'by_day',    coalesce((select jsonb_agg(to_jsonb(b)) from analytics.replies_by_day b), '[]'),
+    'songs',     coalesce((select jsonb_agg(to_jsonb(g)) from analytics.songs g), '[]'),
+    'status',    coalesce((select jsonb_agg(to_jsonb(t)) from analytics.status_mix t), '[]'),
+    'messages',  coalesce((select jsonb_agg(to_jsonb(z)) from analytics.messages z), '[]'),
+    'replies',   coalesce((select jsonb_agg(to_jsonb(a)) from analytics.all_replies a), '[]'),
+    'guests',    coalesce((select jsonb_agg(to_jsonb(q) order by q.party_of, q.rsvp_id, q.seat) from analytics.guest_rows q), '[]')
+  );
+end $$;
+
+revoke all on function public.rsvp_dashboard() from public, anon;
+grant execute on function public.rsvp_dashboard() to authenticated;
+
+-- 5. New viewer --------------------------------------------------------
+insert into public.dashboard_viewers (email) values ('birbnbirb@gmail.com') on conflict do nothing;
